@@ -1,0 +1,242 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// -----------------------------
+// Models
+// -----------------------------
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum ParticipantRole {
+  MEMBER
+  ADMIN
+}
+
+enum ActivityAction {
+  UPLOAD
+  DOWNLOAD
+  VIEW
+  DELETE
+  SHARE
+  MESSAGE_SENT
+  MESSAGE_READ
+  REPORT_GENERATED
+  LOGIN
+  SIGNUP
+}
+
+enum ReportType {
+  UPLOADS_PER_USER
+  MOST_DOWNLOADED_FILES
+  STORAGE_USAGE
+  MESSAGE_COUNTS
+}
+
+enum ReportFormat {
+  CSV
+  PDF
+}
+
+enum ReportStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+enum PushPlatform {
+  FCM
+  APNS
+  WEBPUSH
+}
+
+model User {
+  id                            String    @id @default(cuid())
+  email                         String    @unique
+  name                          String?
+  passwordHash                  String
+  emailVerifiedAt               DateTime?
+  passwordResetToken            String?
+  passwordResetTokenExpiresAt   DateTime?
+  createdAt                     DateTime  @default(now())
+  updatedAt                     DateTime  @updatedAt
+
+  conversationsCreated          Conversation[] @relation("ConversationsCreated")
+  conversationParticipants      ConversationParticipant[]
+  messages                      Message[]
+  files                         FileObject[]
+  filePermissions               FilePermission[]
+  activities                    ActivityLog[]
+  notifications                 Notification[]
+  pushTokens                    PushToken[]
+  reports                       Report[]
+  messageReadReceipts           MessageReadReceipt[]
+}
+
+model Conversation {
+  id             String                 @id @default(cuid())
+  type           ConversationType
+  name           String?
+  createdById    String
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  createdBy      User                   @relation("ConversationsCreated", fields: [createdById], references: [id])
+  participants   ConversationParticipant[]
+  messages       Message[]
+  files          FileObject[]
+}
+
+model ConversationParticipant {
+  id              String          @id @default(cuid())
+  conversationId  String
+  userId          String
+  role            ParticipantRole @default(MEMBER)
+  joinedAt        DateTime        @default(now())
+
+  conversation    Conversation    @relation(fields: [conversationId], references: [id])
+  user            User            @relation(fields: [userId], references: [id])
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             String     @id @default(cuid())
+  conversationId String
+  senderId       String
+  content        String
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  sender         User         @relation(fields: [senderId], references: [id])
+  attachments    MessageAttachment[]
+  readReceipts   MessageReadReceipt[]
+
+  @@index([conversationId, createdAt])
+}
+
+model MessageAttachment {
+  id        String     @id @default(cuid())
+  messageId String
+  fileId    String
+
+  message   Message    @relation(fields: [messageId], references: [id])
+  file      FileObject @relation(fields: [fileId], references: [id])
+
+  @@unique([messageId, fileId])
+  @@index([fileId])
+}
+
+model MessageReadReceipt {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  readAt    DateTime @default(now())
+
+  message   Message  @relation(fields: [messageId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+model FileObject {
+  id             String       @id @default(cuid())
+  conversationId String
+  uploaderId     String
+  name           String
+  mimeType       String
+  size           Int
+  storagePath    String
+  uploadedAt     DateTime     @default(now())
+  isDeleted      Boolean      @default(false)
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  uploader       User         @relation(fields: [uploaderId], references: [id])
+  permissions    FilePermission[]
+  attachmentsOf  MessageAttachment[]
+
+  @@index([conversationId, uploadedAt])
+  @@index([uploaderId])
+}
+
+model FilePermission {
+  id        String     @id @default(cuid())
+  fileId    String
+  userId    String
+  canDownload Boolean  @default(true)
+
+  file      FileObject @relation(fields: [fileId], references: [id])
+  user      User       @relation(fields: [userId], references: [id])
+
+  @@unique([fileId, userId])
+  @@index([userId])
+}
+
+model ActivityLog {
+  id          String         @id @default(cuid())
+  userId      String?
+  action      ActivityAction
+  entityType  String?
+  entityId    String?
+  metadata    Json?
+  createdAt   DateTime       @default(now())
+
+  user        User?          @relation(fields: [userId], references: [id])
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String?
+  data      Json?
+  createdAt DateTime @default(now())
+  readAt    DateTime?
+
+  user      User     @relation(fields: [userId], references: [id])
+  @@index([userId, createdAt])
+}
+
+model PushToken {
+  id         String       @id @default(cuid())
+  userId     String
+  platform   PushPlatform
+  token      String       @unique
+  createdAt  DateTime     @default(now())
+
+  user       User         @relation(fields: [userId], references: [id])
+  @@index([userId])
+}
+
+model Report {
+  id           String        @id @default(cuid())
+  createdById  String
+  type         ReportType
+  format       ReportFormat
+  status       ReportStatus  @default(PENDING)
+  filters      Json?
+  filePath     String?
+  createdAt    DateTime      @default(now())
+  completedAt  DateTime?
+
+  createdBy    User          @relation(fields: [createdById], references: [id])
+  @@index([createdById, createdAt])
+}
